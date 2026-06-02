@@ -1436,13 +1436,25 @@ async function adjustRoutinePriority(id, direction) {
 
 function updatePriorityControls(routine) {
   const priority = priorityMeta(routine);
+  const value = priorityValue(routine);
+
   document.querySelectorAll(`[data-routine-id="${CSS.escape(routine.id)}"]`).forEach((card) => {
     card.classList.remove("priority-high", "priority-medium", "priority-low");
     card.classList.add(`priority-${priority.tone}`);
   });
 
   document.querySelectorAll(`[data-priority-slot="${CSS.escape(routine.id)}"]`).forEach((slot) => {
-    slot.outerHTML = renderPriorityStepper(routine, slot.classList.contains("wide") ? "wide" : "compact");
+    const pill = slot.querySelector(".priority-pill");
+    if (pill) {
+      pill.classList.remove("priority-high", "priority-medium", "priority-low");
+      pill.classList.add(`priority-${priority.tone}`);
+      pill.textContent = `${priority.short} · ${priority.label}`;
+    }
+
+    const up = slot.querySelector('[data-direction="up"]');
+    const down = slot.querySelector('[data-direction="down"]');
+    if (up) up.disabled = value <= 1;
+    if (down) down.disabled = value >= 3;
   });
 }
 
@@ -1452,13 +1464,32 @@ function reorderRoutineCardsInDom() {
     if (cards.length < 2) return;
 
     const cardById = new Map(cards.map((card) => [card.dataset.routineId, card]));
+    const currentIds = cards.map((card) => card.dataset.routineId);
     const orderedIds = sortedRoutines(
       [...cardById.keys()].map((id) => app.routines.find((routine) => routine.id === id)).filter(Boolean)
     ).map((routine) => routine.id);
 
+    if (orderedIds.every((id, index) => id === currentIds[index])) return;
+
+    const firstRects = new Map(cards.map((card) => [card.dataset.routineId, card.getBoundingClientRect()]));
     orderedIds.forEach((id) => {
       const card = cardById.get(id);
       if (card) stack.append(card);
+    });
+
+    cards.forEach((card) => {
+      const first = firstRects.get(card.dataset.routineId);
+      if (!first || !card.animate) return;
+      const last = card.getBoundingClientRect();
+      const deltaY = first.top - last.top;
+      if (Math.abs(deltaY) < 1) return;
+      card.animate(
+        [
+          { transform: `translate3d(0, ${deltaY}px, 0)` },
+          { transform: "translate3d(0, 0, 0)" },
+        ],
+        { duration: 220, easing: "cubic-bezier(0.16, 1, 0.3, 1)" }
+      );
     });
   });
 }
@@ -1545,6 +1576,7 @@ function useObstacle(text) {
 
 function canStartSwipe(target) {
   if (app.modal || !(target instanceof Element)) return false;
+  if (target.closest(".manage-card[data-routine-id]")) return false;
   return !target.closest(
     "#modal-root, .bottom-nav, input, textarea, select, button, a, [contenteditable='true']"
   );
@@ -1622,6 +1654,41 @@ function clearReorderTimer() {
   app.reorder.timerId = null;
 }
 
+function beginReorder(target, eventState) {
+  if (app.reorder) cancelReorder();
+  app.reorder = {
+    ...target,
+    ...eventState,
+    active: false,
+    timerId: window.setTimeout(startReorder, LONG_PRESS_MS),
+  };
+  target.card.classList.add("is-holdable");
+}
+
+function captureReorderPointer(card, pointerId) {
+  if (!card.setPointerCapture) return;
+  try {
+    card.setPointerCapture(pointerId);
+  } catch {
+    // Pointer capture can fail after a cancelled touch sequence.
+  }
+}
+
+function releaseReorderPointer(state) {
+  if (!state?.card?.releasePointerCapture || state.pointerId == null) return;
+  try {
+    if (state.card.hasPointerCapture?.(state.pointerId)) {
+      state.card.releasePointerCapture(state.pointerId);
+    }
+  } catch {
+    // A cancelled pointer may already be released by the browser.
+  }
+}
+
+function matchingTouch(touchList, touchId) {
+  return [...touchList].find((touch) => touch.identifier === touchId) || null;
+}
+
 function startReorder() {
   const state = app.reorder;
   if (!state || state.active) return;
@@ -1649,6 +1716,7 @@ function startReorder() {
     width: `${rect.width}px`,
     zIndex: "90",
     transform: "translate3d(0, 0, 0)",
+    willChange: "transform",
   });
 }
 
@@ -1672,6 +1740,7 @@ async function finishReorder(shouldSave) {
   const state = app.reorder;
   if (!state) return;
   clearReorderTimer();
+  releaseReorderPointer(state);
 
   state.card.classList.remove("is-holdable");
   if (!state.active) {
@@ -1691,6 +1760,7 @@ async function finishReorder(shouldSave) {
     width: "",
     zIndex: "",
     transform: "",
+    willChange: "",
   });
 
   const orderedIds = [...state.stack.querySelectorAll(".manage-card[data-routine-id]")].map(
@@ -1708,6 +1778,7 @@ function cancelReorder() {
   const state = app.reorder;
   if (!state) return;
   clearReorderTimer();
+  releaseReorderPointer(state);
   state.card.classList.remove("is-holdable");
   if (state.active) {
     state.placeholder?.replaceWith(state.card);
@@ -1721,6 +1792,7 @@ function cancelReorder() {
       width: "",
       zIndex: "",
       transform: "",
+      willChange: "",
     });
   }
   app.reorder = null;
@@ -1728,24 +1800,23 @@ function cancelReorder() {
 
 function bindRoutineReorder() {
   document.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "touch") return;
     if (event.button && event.button !== 0) return;
     const target = reorderTarget(event.target);
     if (!target) return;
 
-    app.reorder = {
-      ...target,
+    captureReorderPointer(target.card, event.pointerId);
+    beginReorder(target, {
+      inputType: "pointer",
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      active: false,
-      timerId: window.setTimeout(startReorder, LONG_PRESS_MS),
-    };
-    target.card.classList.add("is-holdable");
+    });
   });
 
   document.addEventListener("pointermove", (event) => {
     const state = app.reorder;
-    if (!state || state.pointerId !== event.pointerId) return;
+    if (!state || state.inputType !== "pointer" || state.pointerId !== event.pointerId) return;
 
     const distance = Math.hypot(event.clientX - state.startX, event.clientY - state.startY);
     if (!state.active && distance > 12) {
@@ -1760,11 +1831,69 @@ function bindRoutineReorder() {
 
   document.addEventListener("pointerup", async (event) => {
     const state = app.reorder;
-    if (!state || state.pointerId !== event.pointerId) return;
+    if (!state || state.inputType !== "pointer" || state.pointerId !== event.pointerId) return;
     await finishReorder(true);
   });
 
   document.addEventListener("pointercancel", cancelReorder);
+
+  document.addEventListener(
+    "touchstart",
+    (event) => {
+      if (event.touches.length !== 1) return;
+      const target = reorderTarget(event.target);
+      if (!target) return;
+
+      const touch = event.touches[0];
+      beginReorder(target, {
+        inputType: "touch",
+        touchId: touch.identifier,
+        startX: touch.clientX,
+        startY: touch.clientY,
+      });
+    },
+    { passive: true }
+  );
+
+  document.addEventListener(
+    "touchmove",
+    (event) => {
+      const state = app.reorder;
+      if (!state || state.inputType !== "touch") return;
+
+      const touch = matchingTouch(event.touches, state.touchId);
+      if (!touch) return;
+
+      const distance = Math.hypot(touch.clientX - state.startX, touch.clientY - state.startY);
+      if (!state.active && distance > 12) {
+        cancelReorder();
+        return;
+      }
+
+      if (state.active) {
+        event.preventDefault();
+        updateReorder(touch.clientY);
+      }
+    },
+    { passive: false }
+  );
+
+  document.addEventListener(
+    "touchend",
+    async (event) => {
+      const state = app.reorder;
+      if (!state || state.inputType !== "touch") return;
+      if (!matchingTouch(event.changedTouches, state.touchId)) return;
+      await finishReorder(true);
+    },
+    { passive: true }
+  );
+
+  document.addEventListener("touchcancel", (event) => {
+    const state = app.reorder;
+    if (!state || state.inputType !== "touch") return;
+    if (matchingTouch(event.changedTouches, state.touchId)) cancelReorder();
+  });
 }
 
 function bindEvents() {

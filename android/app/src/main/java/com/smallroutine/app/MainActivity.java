@@ -32,6 +32,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
         ));
+        applySystemBarInsets(webView);
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -51,6 +52,13 @@ public class MainActivity extends Activity {
 
         setContentView(webView);
         webView.loadUrl(START_URL);
+    }
+
+    private void applySystemBarInsets(WebView view) {
+        view.setOnApplyWindowInsetsListener((target, insets) -> {
+            target.setPadding(0, insets.getSystemWindowInsetTop(), 0, insets.getSystemWindowInsetBottom());
+            return insets;
+        });
     }
 
     @Override

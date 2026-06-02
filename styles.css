@@ -108,12 +108,12 @@ textarea:focus-visible {
 .app-shell {
   width: min(1120px, 100%);
   margin: 0 auto;
-  padding: 0 16px calc(118px + env(safe-area-inset-bottom));
+  padding: env(safe-area-inset-top, 0px) 16px calc(118px + env(safe-area-inset-bottom, 0px));
 }
 
 .topbar {
   position: sticky;
-  top: 0;
+  top: env(safe-area-inset-top, 0px);
   z-index: 20;
   display: flex;
   align-items: center;
