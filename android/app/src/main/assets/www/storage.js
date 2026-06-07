@@ -8,6 +8,7 @@ const DEFAULT_SETTINGS = {
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Seoul",
   seeded: false,
   sortMode: "priority",
+  customPresets: [],
   createdAt: new Date().toISOString(),
 };
 
@@ -119,7 +120,12 @@ async function withStores(storeNames, mode, callback) {
 }
 
 export async function initStorage() {
-  await openDb();
+  try {
+    await openDb();
+  } catch (error) {
+    idbAvailable = false;
+    console.warn("Falling back to localStorage", error);
+  }
   const settings = await getSettings();
   if (!settings.createdAt) {
     await saveSettings({ ...settings, createdAt: new Date().toISOString() });

@@ -1,5 +1,5 @@
-const CACHE_NAME = "routine-pwa-v23";
-const APP_VERSION = "22";
+const CACHE_NAME = "routine-pwa-v47";
+const APP_VERSION = "46";
 const ASSETS = [
   "./",
   "./index.html",

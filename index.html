@@ -9,10 +9,16 @@
       content="작은 행동 단위로 운동, 보컬, 피아노 루틴을 실행하는 설치형 PWA"
     />
     <title>작은 루틴</title>
+    <script>
+      document.documentElement.classList.toggle(
+        "android-shell",
+        location.hostname === "appassets.androidplatform.net"
+      );
+    </script>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./assets/icon-192.png" />
     <link rel="apple-touch-icon" href="./assets/icon-192.png" />
-    <link rel="stylesheet" href="./styles.css?v=22" />
+    <link rel="stylesheet" href="./styles.css?v=46" />
   </head>
   <body>
     <div class="app-shell">
@@ -65,7 +71,8 @@
     </div>
 
     <div id="modal-root" hidden></div>
+    <div id="dialog-root" hidden></div>
     <div id="toast-root" hidden aria-live="polite" aria-atomic="true"></div>
-    <script type="module" src="./app.js?v=22"></script>
+    <script type="module" src="./app.js?v=46"></script>
   </body>
 </html>
